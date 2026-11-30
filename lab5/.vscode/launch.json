@@ -9,6 +9,9 @@
 			"type": "cuda-gdb",
 			"request": "launch",
 			"program": "${fileDirname}/${fileBasenameNoExtension}",
+			"args": [
+				"/dev/video0"
+			],
 			"cwd": "${workspaceFolder}",
 			"preLaunchTask": "CUDA C++ build active file"
 		},

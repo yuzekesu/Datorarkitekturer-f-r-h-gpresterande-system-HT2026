@@ -35,7 +35,7 @@ __global__ void reduceSum(int* input, int* output, int n) {
 }
 int main(void) {
   const int numElements = 1 << 24;
-  const int threadsPerBlock = 512;
+  const int threadsPerBlock = 1024;
   const int blocksPerGrid =
       (numElements + threadsPerBlock * 2 - 1) / (threadsPerBlock * 2);
   const int smemSize = 2 * threadsPerBlock * sizeof(int);

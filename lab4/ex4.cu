@@ -57,8 +57,8 @@ __global__ void calcHistogramKernel(uchar4* gray, hist_t* array, int width,
 
   const int x_stride = blockDim.x * gridDim.x;
   const int y_stride = blockDim.y * gridDim.y;
-  for (int row = x; row < width * height / y_stride; row += x_stride) {
-    for (int column = y; column < width * height / x_stride; column += y_stride) {
+  for (int row = x; row < width; row += x_stride) {
+    for (int column = y; column < height; column += y_stride) {
       const int index = row + column * x_stride;
       const int gray_value = gray[index].x;
       atomicAdd(histo_local + gray_value, 1);
@@ -151,9 +151,12 @@ int main(int argc, char** argv) {
       // lab4 here:
       cudaMemset((void*)g_array, 0, 256 * sizeof(hist_t));
       {
-          // const dim3 gridsize = {40, 90};
-        const dim3 gridsize = {16, 24};
+        // const dim3 gridsize = {40, 90};      // 133 840 ns
+        // const dim3 gridsize = {16, 24};      //  66 088 ns
+        // const dim3 gridsize = {6, 8};        //  66 946 ns
+        // const dim3 gridsize = {4, 6};        // 116 579 ns
         // const dim3 blocksize = {32, 32};
+        const dim3 gridsize = {16, 24};      //  66 088 ns
         const dim3 blocksize = {32, 8};
         calcHistogramKernel<<<gridsize, blocksize>>>(
             grayscaled_gpu, g_array, input->GetWidth(), input->GetHeight());

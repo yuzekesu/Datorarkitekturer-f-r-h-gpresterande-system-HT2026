@@ -10,7 +10,8 @@
 				"-G",
 				"${file}",
 				"-o",
-				"${fileDirname}/${fileBasenameNoExtension}"
+				"${fileDirname}/${fileBasenameNoExtension}",
+				"-ljetson-utils"
 			],
 			"options": {
 				"cwd": "/usr/local/cuda/bin"
