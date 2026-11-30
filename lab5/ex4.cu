@@ -49,13 +49,13 @@ __global__ void ReductionKernel(uchar4* input, int* output, const int SIZE_INPUT
   switch (MODE)
   {
     case SUM:
-    sharedTable[tid] = firstInput + secondInput;
+        atomicAdd(&sharedTable[tid], secondInput);
         break;
     case MAX:
-        sharedTable[tid] = firstInput > secondInput ? firstInput : secondInput;
+        atomicMax(&sharedTable[tid], secondInput);
         break;
     case MIN:
-        sharedTable[tid] = firstInput < secondInput ? firstInput : secondInput;
+        atomicMin(&sharedTable[tid], secondInput);
         break;
     default:
         break;
@@ -74,13 +74,13 @@ __global__ void ReductionKernel(uchar4* input, int* output, const int SIZE_INPUT
     switch (MODE)
     {
     case SUM:
-        currentValue += upcomingValue;
+        atomicAdd(&currentValue, upcomingValue);
         break;
     case MAX:
-        currentValue = currentValue > upcomingValue ? currentValue : upcomingValue;
+        atomicMax(&currentValue, upcomingValue);
         break;
     case MIN:
-        currentValue = currentValue < upcomingValue ? currentValue : upcomingValue;
+        atomicMin(&currentValue, upcomingValue);
         break;
     default:
         break;
