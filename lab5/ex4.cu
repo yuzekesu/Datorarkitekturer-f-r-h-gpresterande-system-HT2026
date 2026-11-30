@@ -20,7 +20,7 @@ enum Reduction_Mode {
 SUM, MAX, MIN
 };
 
-__global__ void ReductionKernel(hist_t* input, int* output, const int SIZE_INPUT, const Reduction_Mode MODE) {
+__global__ void ReductionKernel(uchar4* input, int* output, const int SIZE_INPUT, const Reduction_Mode MODE) {
   extern __shared__ int sharedTable[];
   unsigned int tid = threadIdx.x;
   unsigned int start = 2 * blockIdx.x * blockDim.x;
@@ -43,9 +43,23 @@ __global__ void ReductionKernel(hist_t* input, int* output, const int SIZE_INPUT
   // logic.
   // in case out of range, we give them a default value depending on the mode.
   // this part is just skipping memory write for the first loop.
-  const int firstInput = start + tid >= SIZE_INPUT ? DEFAULT_VALUE : start + tid;
-  const int secondInput = start + blockDim.x + tid >= SIZE_INPUT ? DEFAULT_VALUE : start + blockDim.x + tid;
-  sharedTable[tid] = firstInput + secondInput;
+  const int firstInput = start + tid >= SIZE_INPUT ? DEFAULT_VALUE : input[start + tid].x;
+  const int secondInput = start + blockDim.x + tid >= SIZE_INPUT ? DEFAULT_VALUE : input[start + blockDim.x + tid].x;
+  
+  switch (MODE)
+  {
+    case SUM:
+    sharedTable[tid] = firstInput + secondInput;
+        break;
+    case MAX:
+        sharedTable[tid] = firstInput > secondInput ? firstInput : secondInput;
+        break;
+    case MIN:
+        sharedTable[tid] = firstInput < secondInput ? firstInput : secondInput;
+        break;
+    default:
+        break;
+  }
   // the loop begin for the thread.
   for (unsigned int stride = blockDim.x / 2; stride > 0; stride >>= 1) {
     __syncthreads();
@@ -166,6 +180,12 @@ __global__ void rgb2grayKernel(uchar4* image, uchar4* grayscaled, int width,
 }
 
 int main(int argc, char** argv) {
+  int* _sum, *_max, *_min; 
+      cudaMalloc(&_sum, 4u);
+      cudaMalloc(&_max, 4u);
+      cudaMalloc(&_min, 4u);
+
+      
   uchar4 *grayscaled = new uchar4[1280 * 720], *grayscaled_gpu;
   cudaHostAlloc(&grayscaled, 1280 * 720 * sizeof(uchar4), cudaHostAllocMapped);
   cudaHostGetDevicePointer(&grayscaled_gpu, grayscaled, 0);
@@ -235,32 +255,29 @@ int main(int argc, char** argv) {
       }
 
       // print result.
-      int* _sum, *_max, *_min; 
-      cudaMalloc(&_sum, 4u);
-      cudaMalloc(&_max, 4u);
-      cudaMalloc(&_min, 4u);
-      // for (int i = 0; i < 256; ++i) {
-      //  sum += array[i];
-      // }
+      int prevlab = 0;
+       for (int i = 0; i < 256; ++i) {
+        prevlab += array[i];
+       }
       {
-        const int numElements = 256;
-        const int threadsPerBlock = 256;
+        const int numElements = 1280 * 720;
+        const int threadsPerBlock = 32 * 8;
         // const int threadsPerBlock = 512;
         // const int blocksPerGrid = (numElements + threadsPerBlock * 2 - 1) / (threadsPerBlock * 2);
         const int smemSize = threadsPerBlock * sizeof(int);
-        ReductionKernel<<<1, threadsPerBlock, smemSize>>>(array, _sum, numElements, Reduction_Mode::SUM);
-        ReductionKernel<<<1, threadsPerBlock, smemSize>>>(array, _max, numElements, Reduction_Mode::MAX);
-        ReductionKernel<<<1, threadsPerBlock, smemSize>>>(array, _min, numElements, Reduction_Mode::MIN);
+        ReductionKernel<<<16 * 24, threadsPerBlock, smemSize>>>(grayscaled_gpu, _sum, numElements, Reduction_Mode::SUM);
+        ReductionKernel<<<16 * 24, threadsPerBlock, smemSize>>>(grayscaled_gpu, _max, numElements, Reduction_Mode::MAX);
+        ReductionKernel<<<16 * 24, threadsPerBlock, smemSize>>>(grayscaled_gpu, _min, numElements, Reduction_Mode::MIN);
         cudaDeviceSynchronize();
       }
       int sum = -1;
       int max = -1;
       int min = -1;
-      cudaMemcpy(_sum, &sum, 4u, cudaMemcpyDeviceToHost);
-      cudaMemcpy(_max, &max, 4u, cudaMemcpyDeviceToHost);
-      cudaMemcpy(_min, &min, 4u, cudaMemcpyDeviceToHost);
+      cudaMemcpy(&sum, _sum, 4u, cudaMemcpyDeviceToHost);
+      cudaMemcpy(&max, _max, 4u, cudaMemcpyDeviceToHost);
+      cudaMemcpy(&min, _min, 4u, cudaMemcpyDeviceToHost);
       char str[256];
-      sprintf(str, "sum(%d) max(%d) min(%d)", sum, max, min);
+      sprintf(str, "prevlab(%d) sum(%d) max(%d) min(%d)",prevlab, sum, max, min);
       output_gray->SetStatus(str);
 
       // graph:
