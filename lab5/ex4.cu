@@ -20,7 +20,7 @@ enum Reduction_Mode {
 SUM, MAX, MIN
 };
 
-__global__ void ReductionKernel(hist_t* input, int& output, const int SIZE_INPUT, const Reduction_Mode MODE) {
+__global__ void ReductionKernel(hist_t* input, int* output, const int SIZE_INPUT, const Reduction_Mode MODE) {
   extern __shared__ int sharedTable[];
   unsigned int tid = threadIdx.x;
   unsigned int start = 2 * blockIdx.x * blockDim.x;
@@ -73,8 +73,8 @@ __global__ void ReductionKernel(hist_t* input, int& output, const int SIZE_INPUT
     }
   }
   __syncthreads();
-  if (tid == 0) output = sharedTable[0];
-}
+  if (tid == 0) *output = sharedTable[0];
+  }
 
 /*///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -235,9 +235,10 @@ int main(int argc, char** argv) {
       }
 
       // print result.
-      int sum = -1;
-      int max = -1;
-      int min = -1;
+      int* _sum, *_max, *_min; 
+      cudaMalloc(&_sum, 4u);
+      cudaMalloc(&_max, 4u);
+      cudaMalloc(&_min, 4u);
       // for (int i = 0; i < 256; ++i) {
       //  sum += array[i];
       // }
@@ -247,11 +248,17 @@ int main(int argc, char** argv) {
         // const int threadsPerBlock = 512;
         // const int blocksPerGrid = (numElements + threadsPerBlock * 2 - 1) / (threadsPerBlock * 2);
         const int smemSize = threadsPerBlock * sizeof(int);
-        ReductionKernel<<<1, threadsPerBlock, smemSize>>>(array, sum, numElements, Reduction_Mode::SUM);
-        ReductionKernel<<<1, threadsPerBlock, smemSize>>>(array, max, numElements, Reduction_Mode::MAX);
-        ReductionKernel<<<1, threadsPerBlock, smemSize>>>(array, min, numElements, Reduction_Mode::MIN);
+        ReductionKernel<<<1, threadsPerBlock, smemSize>>>(array, _sum, numElements, Reduction_Mode::SUM);
+        ReductionKernel<<<1, threadsPerBlock, smemSize>>>(array, _max, numElements, Reduction_Mode::MAX);
+        ReductionKernel<<<1, threadsPerBlock, smemSize>>>(array, _min, numElements, Reduction_Mode::MIN);
         cudaDeviceSynchronize();
       }
+      int sum = -1;
+      int max = -1;
+      int min = -1;
+      cudaMemcpy(_sum, &sum, 4u, cudaMemcpyDeviceToHost);
+      cudaMemcpy(_max, &max, 4u, cudaMemcpyDeviceToHost);
+      cudaMemcpy(_min, &min, 4u, cudaMemcpyDeviceToHost);
       char str[256];
       sprintf(str, "sum(%d) max(%d) min(%d)", sum, max, min);
       output_gray->SetStatus(str);
