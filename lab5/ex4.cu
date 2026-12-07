@@ -39,6 +39,7 @@ __global__ void ReductionKernel(uchar4* input, int* output, const int SIZE_INPUT
     // calling a constexpr __host__ function("min") from a __global__ function("ReductionKernel") is not allowed. The experimental flag '--expt-relaxed-constexpr' can be used to allow this.
     // _defaultValue = std::numeric_limits<int>::max();
     _defaultValue = 500;
+    *output = 500;
   }
   const int DEFAULT_VALUE = _defaultValue;
   
@@ -90,26 +91,21 @@ __global__ void ReductionKernel(uchar4* input, int* output, const int SIZE_INPUT
   }
   __syncthreads();
   if (threadIdx.x == 0) {
-    output[blockIdx.x] = sharedTable[0];
-  } 
-  __syncthreads();
-  if (blockIdx.x != 0) return;
-  for (int i = 1; i < blockDim.x; ++i) {
     switch (MODE)
     {
     case SUM:
-        atomicAdd(output , output[i]);
+        atomicAdd(output , sharedTable[0]);
         break;
     case MAX:
-        atomicMax(output , output[i]);
+        atomicMax(output , sharedTable[0]);
         break;
     case MIN:
-        atomicMin(output , output[i]);
+        atomicMin(output , sharedTable[0]);
         break;
     default:
         break;
     }
-  }
+  } 
 }
 
 /*///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
