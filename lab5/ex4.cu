@@ -13,6 +13,8 @@
 #include <jetson-utils/videoSource.h>
 #include <stdio.h>
 #include <limits>
+#include <stdint.h>
+#include <stdlib.h>
 
 #define hist_t int
 
@@ -24,7 +26,7 @@ __global__ void ReductionKernel(uchar4* input, int* output, const int SIZE_INPUT
   extern __shared__ int sharedTable[];
   unsigned int tid = threadIdx.x;
   unsigned int start = 2 * blockIdx.x * blockDim.x;
-
+  *output = 0;
   // depending on the mode, we operate differently.
   // hope the compiler will do the job smart ;)
   int _defaultValue = 0;
@@ -49,13 +51,13 @@ __global__ void ReductionKernel(uchar4* input, int* output, const int SIZE_INPUT
   switch (MODE)
   {
     case SUM:
-        atomicAdd(&sharedTable[tid], secondInput);
+        sharedTable[tid] = firstInput + secondInput;
         break;
     case MAX:
-        atomicMax(&sharedTable[tid], secondInput);
+        sharedTable[tid] = max(firstInput, secondInput);
         break;
     case MIN:
-        atomicMin(&sharedTable[tid], secondInput);
+        sharedTable[tid] = min(firstInput, secondInput);
         break;
     default:
         break;
@@ -87,8 +89,28 @@ __global__ void ReductionKernel(uchar4* input, int* output, const int SIZE_INPUT
     }
   }
   __syncthreads();
-  if (tid == 0) *output = sharedTable[0];
+  if (threadIdx.x == 0) {
+    output[blockIdx.x] = sharedTable[0];
+  } 
+  __syncthreads();
+  if (blockIdx.x != 0) return;
+  for (int i = 1; i < blockDim.x; ++i) {
+    switch (MODE)
+    {
+    case SUM:
+        atomicAdd(output , output[i]);
+        break;
+    case MAX:
+        atomicMax(output , output[i]);
+        break;
+    case MIN:
+        atomicMin(output , output[i]);
+        break;
+    default:
+        break;
+    }
   }
+}
 
 /*///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -181,9 +203,15 @@ __global__ void rgb2grayKernel(uchar4* image, uchar4* grayscaled, int width,
 
 int main(int argc, char** argv) {
   int* _sum, *_max, *_min; 
-      cudaMalloc(&_sum, 4u);
-      cudaMalloc(&_max, 4u);
-      cudaMalloc(&_min, 4u);
+  {
+    const int numElements = 1280 * 720;
+    const int threadsPerBlock = 32 * 8;
+    // const int threadsPerBlock = 512;
+    const int blocksPerGrid = (numElements + threadsPerBlock * 2 - 1) / (threadsPerBlock * 2);
+        cudaMalloc(&_sum, blocksPerGrid);
+        cudaMalloc(&_max, blocksPerGrid);
+        cudaMalloc(&_min, blocksPerGrid);
+  }
 
       
   uchar4 *grayscaled = new uchar4[1280 * 720], *grayscaled_gpu;
@@ -263,11 +291,11 @@ int main(int argc, char** argv) {
         const int numElements = 1280 * 720;
         const int threadsPerBlock = 32 * 8;
         // const int threadsPerBlock = 512;
-        // const int blocksPerGrid = (numElements + threadsPerBlock * 2 - 1) / (threadsPerBlock * 2);
+        const int blocksPerGrid = (numElements + threadsPerBlock * 2 - 1) / (threadsPerBlock * 2);
         const int smemSize = threadsPerBlock * sizeof(int);
-        ReductionKernel<<<16 * 24, threadsPerBlock, smemSize>>>(grayscaled_gpu, _sum, numElements, Reduction_Mode::SUM);
-        ReductionKernel<<<16 * 24, threadsPerBlock, smemSize>>>(grayscaled_gpu, _max, numElements, Reduction_Mode::MAX);
-        ReductionKernel<<<16 * 24, threadsPerBlock, smemSize>>>(grayscaled_gpu, _min, numElements, Reduction_Mode::MIN);
+        ReductionKernel<<<blocksPerGrid, threadsPerBlock, smemSize>>>(grayscaled_gpu, _sum, numElements, Reduction_Mode::SUM);
+        ReductionKernel<<<blocksPerGrid, threadsPerBlock, smemSize>>>(grayscaled_gpu, _max, numElements, Reduction_Mode::MAX);
+        ReductionKernel<<<blocksPerGrid, threadsPerBlock, smemSize>>>(grayscaled_gpu, _min, numElements, Reduction_Mode::MIN);
         cudaDeviceSynchronize();
       }
       int sum = -1;
@@ -277,7 +305,7 @@ int main(int argc, char** argv) {
       cudaMemcpy(&max, _max, 4u, cudaMemcpyDeviceToHost);
       cudaMemcpy(&min, _min, 4u, cudaMemcpyDeviceToHost);
       char str[256];
-      sprintf(str, "prevlab(%d) sum(%d) max(%d) min(%d)",prevlab, sum, max, min);
+      sprintf(str, "prevlab(%d) sum(%d) max(%d) min(%d)",prevlab, sum / 1280 / 720, max, min);
       output_gray->SetStatus(str);
 
       // graph:
