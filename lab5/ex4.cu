@@ -26,7 +26,7 @@ __global__ void ReductionKernel(uchar4* input, int* output, const int SIZE_INPUT
   extern __shared__ int sharedTable[];
   unsigned int tid = threadIdx.x;
   unsigned int start = 2 * blockIdx.x * blockDim.x;
-  *output = 0;
+  output[blockIdx.x] = 0;
   // depending on the mode, we operate differently.
   // hope the compiler will do the job smart ;)
   int _defaultValue = 0;
@@ -208,9 +208,9 @@ int main(int argc, char** argv) {
     const int threadsPerBlock = 32 * 8;
     // const int threadsPerBlock = 512;
     const int blocksPerGrid = (numElements + threadsPerBlock * 2 - 1) / (threadsPerBlock * 2);
-        cudaMalloc(&_sum, blocksPerGrid);
-        cudaMalloc(&_max, blocksPerGrid);
-        cudaMalloc(&_min, blocksPerGrid);
+        cudaMalloc(&_sum, blocksPerGrid * sizeof(int));
+        cudaMalloc(&_max, blocksPerGrid * sizeof(int));
+        cudaMalloc(&_min, blocksPerGrid * sizeof(int));
   }
 
       
@@ -305,7 +305,7 @@ int main(int argc, char** argv) {
       cudaMemcpy(&max, _max, 4u, cudaMemcpyDeviceToHost);
       cudaMemcpy(&min, _min, 4u, cudaMemcpyDeviceToHost);
       char str[256];
-      sprintf(str, "prevlab(%d) sum(%d) max(%d) min(%d)",prevlab, sum / 1280 / 720, max, min);
+      sprintf(str, "prevlab(%d) sum(%d) max(%d) mean(%d) min(%d)",prevlab, sum, max, sum / (1280 * 720), min);
       output_gray->SetStatus(str);
 
       // graph:
